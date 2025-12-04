@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>鈣質大爆發：地鼠特訓班</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&family=Noto+Sans+TC:wght@900&display=swap" rel="stylesheet">
+    <style>
+        /* 動漫風格與全域設定 */
+        body {
+            font-family: 'Noto Sans TC', 'Fredoka', sans-serif;
+            background-color: #2a2a2a;
+            background-image: radial-gradient(#F8D030 10%, transparent 10%), radial-gradient(#F8D030 10%, transparent 10%);
+            background-size: 20px 20px;
+            background-position: 0 0, 10px 10px;
+            overflow: hidden;
+            touch-action: manipulation; /* 禁止雙擊縮放 */
+            user-select: none;
+        }
+
+        .game-container {
+            max-width: 500px;
+            margin: 0 auto;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        /* 遊戲格樣式 */
+        .grid-hole {
+            background: #444;
+            border-radius: 50%;
+            position: relative;
+            overflow: hidden;
+            box-shadow: inset 0 5px 10px rgba(0,0,0,0.5), 0 2px 5px rgba(255,255,255,0.1);
+            border: 4px solid #333;
+            cursor: pointer;
+            aspect-ratio: 1 / 1;
+        }
+
+        /* 地鼠 (食物) 樣式 */
+        .mole {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 100%; /* 初始在洞下 */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: top 0.1s ease-out;
+            font-size: 3.5rem;
+            filter: drop-shadow(0 4px 0 rgba(0,0,0,0.2));
+        }
+
+        .mole.up {
+            top: 0; /* 冒出來 */
+        }
+
+        /* 特效動畫 */
+        @keyframes scorePopup {
+            0% { transform: scale(1) translateY(0); opacity: 1; }
+            100% { transform: scale(1.5) translateY(-50px); opacity: 0; }
+        }
+
+        .score-effect {
+            position: absolute;
+            font-size: 2rem;
+            font-weight: 900;
+            color: #FFD700;
+            pointer-events: none;
+            animation: scorePopup 0.6s ease-out forwards;
+            z-index: 20;
+            text-shadow: 2px 2px 0 #000;
+        }
+
+        .bad-hit {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+            border: 4px solid #ff4d4d;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        /* 進化條樣式 */
+        .evo-bar-container {
+            width: 100%;
+            height: 20px;
+            background: #333;
+            border-radius: 10px;
+            border: 2px solid #fff;
+            overflow: hidden;
+            margin-top: 5px;
+        }
+        
+        .evo-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #F8D030, #ff8c00);
+            width: 0%;
+            transition: width 0.3s ease-out;
+            box-shadow: 0 0 10px #F8D030;
+        }
+
+        /* 閃電背景特效 */
+        .thunder-bg {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.8);
+            z-index: 50;
+            display: none;
+            mix-blend-mode: overlay;
+        }
+
+        /* UI 文字 */
+        .anime-text {
+            text-shadow: 3px 3px 0px #000;
+            font-style: italic;
+        }
+
+    </style>
+</head>
+<body>
+
+    <!-- 閃電特效層 -->
+    <div id="flash-effect" class="thunder-bg"></div>
+
+    <div class="game-container p-4">
+        
+        <!-- HUD 儀表板 -->
+        <div class="bg-blue-600 rounded-xl p-3 border-4 border-white shadow-lg mb-4 flex justify-between items-center relative z-10">
+            <div class="text-center">
+                <div class="text-xs text-blue-200 font-bold">TIME</div>
+                <div id="timer" class="text-3xl font-black text-white anime-text">60</div>
+            </div>
+            
+            <div class="flex-1 mx-4">
+                <div class="flex justify-between text-xs text-white font-bold mb-1">
+                    <span>鈣質能量</span>
+                    <span id="score-display">0 mg</span>
+                </div>
+                <div class="evo-bar-container">
+                    <div id="evo-bar" class="evo-bar-fill"></div>
+                </div>
+            </div>
+
+            <div class="text-center">
+                <div class="text-xs text-blue-200 font-bold">TARGET</div>
+                <div class="text-xl font-black text-yellow-300 anime-text">1000</div>
+            </div>
+        </div>
+
+        <!-- 遊戲區域 (9宮格) -->
+        <div class="grid grid-cols-3 gap-3 flex-1 content-center relative z-10" id="game-grid">
+            <!-- 格子由 JS 生成 -->
+        </div>
+
+        <!-- 進化顯示區 -->
+        <div class="mt-4 bg-gray-800 rounded-xl p-3 border-4 border-yellow-400 flex items-center shadow-lg relative z-10">
+            <div id="avatar" class="text-5xl mr-4 bg-white rounded-full p-1 border-2 border-gray-500 transition-transform duration-500">🥚</div>
+            <div>
+                <div class="text-xs text-gray-400 font-bold">EVOLUTION STAGE</div>
+                <div id="evo-name" class="text-2xl text-yellow-400 font-black tracking-wider">寶可夢蛋</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 開始畫面 -->
+    <div id="start-screen" class="fixed inset-0 bg-black/90 z-50 flex flex-col items-center justify-center text-center p-6">
+        <h1 class="text-5xl text-yellow-400 font-black mb-2 anime-text tracking-widest">鈣質<br>大爆發</h1>
+        <p class="text-white text-lg mb-8 font-bold">地鼠特訓班 ⚡️</p>
+        
+        <div class="bg-gray-800 p-4 rounded-lg mb-8 w-full max-w-sm border-2 border-gray-600">
+            <div class="flex items-center mb-2"><span class="text-3xl mr-2">🥛</span> <span class="text-white">高鈣補給 (+50)</span></div>
+            <div class="flex items-center mb-2"><span class="text-3xl mr-2">🐟</span> <span class="text-white">稀有道具 (+100)</span></div>
+            <div class="flex items-center"><span class="text-3xl mr-2">🥤</span> <span class="text-red-400">鈣質殺手 (-30)</span></div>
+        </div>
+
+        <button onclick="startGame()" class="bg-yellow-500 hover:bg-yellow-400 text-black text-2xl font-black py-4 px-10 rounded-full border-4 border-white shadow-[0_0_20px_rgba(248,208,48,0.6)] transform active:scale-95 transition">
+            START !
+        </button>
+    </div>
+
+    <!-- 結算畫面 -->
+    <div id="end-screen" class="hidden fixed inset-0 bg-blue-900/95 z-50 flex flex-col items-center justify-center text-center p-6">
+        <div id="end-title" class="text-4xl text-white font-black mb-4 anime-text">MISSION CLEAR!</div>
+        <div id="final-avatar" class="text-8xl mb-4 animate-bounce">🦁</div>
+        <div class="text-yellow-300 text-6xl font-black mb-2" id="final-score">0</div>
+        <div class="text-white text-xl mb-8">mg 鈣質</div>
+        
+        <div id="end-msg" class="bg-white/10 p-4 rounded-lg text-white mb-8 border border-white/30">
+            太強了！你已經進化成最強骨氣王！
+        </div>
+
+        <button onclick="location.reload()" class="bg-white text-blue-900 text-xl font-black py-3 px-8 rounded-full shadow-lg">
+            再玩一次 ↺
+        </button>
+    </div>
+
+    <script>
+        // 遊戲設定
+        const GAME_DURATION = 60;
+        const TARGET_SCORE = 1000;
+        const GRID_SIZE = 9;
+        
+        // 物品資料
+        const ITEMS = [
+            { type: 'good', icon: '🥛', score: 50, rate: 0.4 }, // 牛奶
+            { type: 'good', icon: '🧀', score: 60, rate: 0.2 }, // 起司
+            { type: 'super', icon: '🐟', score: 100, rate: 0.1 }, // 小魚乾
+            { type: 'good', icon: '🥦', score: 40, rate: 0.1 }, // 蔬菜
+            { type: 'bad',  icon: '🥤', score: -30, rate: 0.1 }, // 汽水
+            { type: 'bad',  icon: '☕️', score: -30, rate: 0.1 }  // 咖啡
+        ];
+
+        // 狀態變數
+        let score = 0;
+        let timeLeft = GAME_DURATION;
+        let gameInterval;
+        let moleInterval;
+        let isPlaying = false;
+        let moles = []; // 儲存每個洞的狀態
+        let spawnRate = 800; // 初始生成速度 (ms)
+
+        // 音效合成器 (Web Audio API) - 無需外部檔案
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            if (type === 'good') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(500, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1000, audioCtx.currentTime + 0.1);
+                gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.1);
+            } else if (type === 'super') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+                osc.frequency.linearRampToValueAtTime(1200, audioCtx.currentTime + 0.15);
+                gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gainNode.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.15);
+            } else if (type === 'bad') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+                osc.frequency.linearRampToValueAtTime(50, audioCtx.currentTime + 0.3);
+                gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gainNode.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.3);
+            } else if (type === 'evo') {
+                // 進化音效
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+                osc.frequency.linearRampToValueAtTime(800, audioCtx.currentTime + 0.5);
+                gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gainNode.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 1.0);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 1.0);
+            }
+        }
+
+        // 初始化遊戲格
+        function initGrid() {
+            const grid = document.getElementById('game-grid');
+            grid.innerHTML = '';
+            moles = [];
+            for (let i = 0; i < GRID_SIZE; i++) {
+                const hole = document.createElement('div');
+                hole.className = 'grid-hole';
+                
+                const mole = document.createElement('div');
+                mole.className = 'mole';
+                mole.dataset.index = i;
+                mole.onclick = () => hitMole(i); // 綁定點擊事件
+                
+                // 為了手機觸控優化，綁定 touchstart
+                mole.addEventListener('touchstart', (e) => {
+                    e.preventDefault(); // 防止雙擊縮放
+                    hitMole(i);
+                });
+
+                hole.appendChild(mole);
+                grid.appendChild(hole);
+                
+                moles.push({ element: mole, active: false, type: null, timeout: null });
+            }
+        }
+
+        function startGame() {
+            initGrid();
+            document.getElementById('start-screen').classList.add('hidden');
+            score = 0;
+            timeLeft = GAME_DURATION;
+            updateUI();
+            isPlaying = true;
+            
+            // 遊戲計時器
+            gameInterval = setInterval(() => {
+                timeLeft--;
+                document.getElementById('timer').innerText = timeLeft;
+                
+                // 隨著時間增加難度 (生成變快)
+                if(timeLeft % 10 === 0 && spawnRate > 400) {
+                    spawnRate -= 50;
+                    clearInterval(moleInterval);
+                    moleInterval = setInterval(spawnMole, spawnRate);
+                }
+
+                if (timeLeft <= 0) endGame();
+            }, 1000);
+
+            // 地鼠生成循環
+            moleInterval = setInterval(spawnMole, spawnRate);
+        }
+
+        function spawnMole() {
+            if (!isPlaying) return;
+
+            // 隨機選一個空的洞
+            const availableHoles = moles.map((m, i) => m.active ? null : i).filter(i => i !== null);
+            if (availableHoles.length === 0) return;
+            
+            const index = availableHoles[Math.floor(Math.random() * availableHoles.length)];
+            const moleData = moles[index];
+
+            // 隨機選物品
+            const item = getRandomItem();
+            moleData.type = item;
+            moleData.element.innerText = item.icon;
+            moleData.active = true;
+            
+            // 彈出動畫
+            moleData.element.classList.add('up');
+
+            // 自動縮回
+            const stayTime = Math.max(500, spawnRate + Math.random() * 500); // 隨機停留時間
+            moleData.timeout = setTimeout(() => {
+                if (moleData.active) {
+                    resetMole(index);
+                }
+            }, stayTime);
+        }
+
+        function getRandomItem() {
+            const rand = Math.random();
+            let sum = 0;
+            for (let item of ITEMS) {
+                sum += item.rate;
+                if (rand <= sum) return item;
+            }
+            return ITEMS[0];
+        }
+
+        function resetMole(index) {
+            const moleData = moles[index];
+            moleData.element.classList.remove('up');
+            moleData.active = false;
+            clearTimeout(moleData.timeout);
+        }
+
+        function hitMole(index) {
+            const moleData = moles[index];
+            if (!moleData.active || !isPlaying) return;
+
+            const item = moleData.type;
+            
+            // 處理得分
+            score += item.score;
+            if (score < 0) score = 0;
+
+            // 視覺與聽覺回饋
+            showScoreEffect(moleData.element, item.score);
+            
+            if (item.type === 'bad') {
+                playSound('bad');
+                // 畫面震動
+                document.querySelector('.game-container').classList.add('bad-hit');
+                setTimeout(() => document.querySelector('.game-container').classList.remove('bad-hit'), 500);
+            } else {
+                const soundType = item.type === 'super' ? 'super' : 'good';
+                playSound(soundType);
+            }
+
+            // 立即重置該洞
+            resetMole(index);
+            updateUI();
+        }
+
+        function showScoreEffect(element, val) {
+            const rect = element.getBoundingClientRect();
+            const effect = document.createElement('div');
+            effect.className = 'score-effect';
+            effect.innerText = val > 0 ? `+${val}` : `${val}`;
+            effect.style.color = val > 0 ? '#FFD700' : '#ff4d4d';
+            
+            // 稍微隨機的位置
+            const offsetX = (Math.random() - 0.5) * 40;
+            effect.style.left = (rect.left + rect.width/2 + offsetX) + 'px';
+            effect.style.top = (rect.top) + 'px';
+            
+            document.body.appendChild(effect);
+            setTimeout(() => effect.remove(), 600);
+        }
+
+        // 進化系統
+        let currentStage = 0;
+        function updateUI() {
+            document.getElementById('score-display').innerText = `${score} mg`;
+            
+            // 更新進度條
+            const percent = Math.min((score / TARGET_SCORE) * 100, 100);
+            document.getElementById('evo-bar').style.width = `${percent}%`;
+
+            // 進化邏輯
+            let newStage = 0;
+            let avatar = '🥚';
+            let name = '寶可夢蛋';
+            let color = 'text-gray-400';
+
+            if (score >= 1000) {
+                newStage = 3; avatar = '🦁'; name = '骨氣王 (雷丘)'; color = 'text-orange-500';
+            } else if (score >= 500) {
+                newStage = 2; avatar = '⚡️'; name = '雷電獸 (皮卡丘)'; color = 'text-yellow-400';
+            } else if (score >= 200) {
+                newStage = 1; avatar = '🐣'; name = '初級獸 (皮丘)'; color = 'text-yellow-200';
+            }
+
+            // 觸發進化特效
+            if (newStage > currentStage) {
+                currentStage = newStage;
+                playSound('evo');
+                triggerFlash();
+            }
+
+            const avatarEl = document.getElementById('avatar');
+            avatarEl.innerText = avatar;
+            
+            const nameEl = document.getElementById('evo-name');
+            nameEl.innerText = name;
+            nameEl.className = `text-2xl font-black tracking-wider ${color}`;
+        }
+
+        function triggerFlash() {
+            const flash = document.getElementById('flash-effect');
+            flash.style.display = 'block';
+            setTimeout(() => flash.style.display = 'none', 200);
+        }
+
+        function endGame() {
+            isPlaying = false;
+            clearInterval(gameInterval);
+            clearInterval(moleInterval);
+
+            const endScreen = document.getElementById('end-screen');
+            const finalScore = document.getElementById('final-score');
+            const finalAvatar = document.getElementById('final-avatar');
+            const endMsg = document.getElementById('end-msg');
+
+            endScreen.classList.remove('hidden');
+            finalScore.innerText = score;
+            finalAvatar.innerText = document.getElementById('avatar').innerText;
+
+            if (score >= 1000) {
+                endMsg.innerText = "太神啦！你的骨骼已經跟鋼鐵一樣硬了！";
+                document.getElementById('end-title').innerText = "EVOLUTION COMPLETE!";
+                document.getElementById('end-title').style.color = "#FFD700";
+            } else if (score >= 500) {
+                endMsg.innerText = "不錯喔！再吃一點小魚乾就能進化了！";
+                document.getElementById('end-title').innerText = "GOOD JOB!";
+            } else {
+                endMsg.innerText = "哎呀！鈣質不足，你的骨頭在哭泣喔！再試一次！";
+                document.getElementById('end-title').innerText = "TRY AGAIN...";
+                document.getElementById('end-title').style.color = "#ccc";
+            }
+        }
+    </script>
+</body>
+</html>
